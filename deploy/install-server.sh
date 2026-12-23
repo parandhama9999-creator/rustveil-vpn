@@ -68,3 +68,11 @@ fi
 echo "RustVeil Server is running on 0.0.0.0:${PORT}"
 echo "Config file: ${INSTALL_DIR}/server.json"
 echo "Status: systemctl status rustveil-server"
+
+PUBLIC_IP="$(curl -4fsS --max-time 4 https://api.ipify.org 2>/dev/null || echo 'YOUR_VPS_IP')"
+CURRENT_PSK="$(grep -o '"psk"[[:space:]]*:[[:space:]]*"[^"]*"' "$INSTALL_DIR/server.json" | sed 's/.*"\([^"]*\)"$/\1/')"
+URL_PSK="$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$CURRENT_PSK" 2>/dev/null || echo "$CURRENT_PSK")"
+echo ""
+echo "=== Paste this 1-Tap Import Link in RustVeil Android App ==="
+echo "rustveil://${PUBLIC_IP}:${PORT}?psk=${URL_PSK}&name=RustVeil-VPS&region=VPS&doh=https://1.1.1.1/dns-query"
+echo "==========================================================="
