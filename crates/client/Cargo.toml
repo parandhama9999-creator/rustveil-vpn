@@ -1,0 +1,27 @@
+[package]
+name = "rustveil-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "rustveil_client"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "rustveil-client"
+path = "src/main.rs"
+
+[features]
+default = []
+android = ["dep:jni"]
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+jni = { workspace = true, optional = true }
+ring.workspace = true
+rustveil-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

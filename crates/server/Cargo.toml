@@ -1,0 +1,18 @@
+[package]
+name = "rustveil-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "rustveil-server"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+ring.workspace = true
+rustveil-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true

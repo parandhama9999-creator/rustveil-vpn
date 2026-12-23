@@ -1,0 +1,32 @@
+{
+  "local_socks_addr": "127.0.0.1:1080",
+  "local_dns_addr": "127.0.0.1:1053",
+  "web_ui_addr": "127.0.0.1:9090",
+  "kill_switch": true,
+  "doh_enabled": true,
+  "auto_reconnect": true,
+  "connect_timeout_secs": 10,
+  "active_profile_id": "sg-primary",
+  "profiles": [
+    {
+      "id": "sg-primary",
+      "name": "Singapore Primary",
+      "region": "SG",
+      "server_addr": "your-sg-vps.example.com:8443",
+      "psk": "REPLACE_WITH_SERVER_PSK_BASE64",
+      "doh_url": "https://1.1.1.1/dns-query",
+      "obfs_padding_max": 48,
+      "enabled": true
+    },
+    {
+      "id": "de-privacy",
+      "name": "Frankfurt Privacy",
+      "region": "DE",
+      "server_addr": "your-de-vps.example.com:8443",
+      "psk": "REPLACE_WITH_SERVER_PSK_BASE64",
+      "doh_url": "https://dns.quad9.net/dns-query",
+      "obfs_padding_max": 64,
+      "enabled": true
+    }
+  ]
+}

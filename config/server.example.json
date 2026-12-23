@@ -1,0 +1,10 @@
+{
+  "listen_addr": "0.0.0.0:8443",
+  "psk": "REPLACE_WITH_OUTPUT_OF_rustveil-server_--generate-psk",
+  "doh_url": "https://1.1.1.1/dns-query",
+  "fallback_dns": "1.1.1.1:53",
+  "obfs_padding_max": 48,
+  "metrics_addr": "127.0.0.1:9091",
+  "max_connections": 1024,
+  "allow_private_targets": false
+}

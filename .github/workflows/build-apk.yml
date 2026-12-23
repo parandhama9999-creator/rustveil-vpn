@@ -1,0 +1,86 @@
+name: Build RustVeil VPN
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android-and-server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain & Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Install Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Setup Android NDK
+        uses: nttld/setup-ndk@v1
+        id: setup-ndk
+        with:
+          ndk-version: r27c
+          add-to-path: true
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+
+      - name: Build Rust Android JNI library (librustveil_client.so)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          cargo ndk \
+            -t arm64-v8a \
+            -t armeabi-v7a \
+            -t x86_64 \
+            -o android/app/src/main/jniLibs \
+            build --release -p rustveil-client --features android
+
+      - name: Build hev-socks5-tunnel (device-wide TCP+UDP TUN bridge)
+        env:
+          ANDROID_NDK_HOME: ${{ steps.setup-ndk.outputs.ndk-path }}
+        run: |
+          mkdir -p /tmp/hev-build/jni
+          git clone --depth 1 --recursive https://github.com/heiher/hev-socks5-tunnel.git /tmp/hev-build/jni/hev-socks5-tunnel
+          cd /tmp/hev-build
+          "$ANDROID_NDK_HOME/ndk-build" \
+            NDK_PROJECT_PATH=. \
+            APP_BUILD_SCRIPT=jni/hev-socks5-tunnel/Android.mk \
+            APP_ABI="arm64-v8a armeabi-v7a x86_64" \
+            APP_PLATFORM=android-24 \
+            APP_CFLAGS="-O3 -DPKGNAME=com/rustveil/vpn -DCLSNAME=TProxyService"
+          mkdir -p "$GITHUB_WORKSPACE/android/app/src/main/jniLibs"
+          cp -r libs/* "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/"
+          ls -la "$GITHUB_WORKSPACE/android/app/src/main/jniLibs/arm64-v8a"
+
+      - name: Build Linux VPS server binary
+        run: cargo build --release -p rustveil-server
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
+
+      - name: Build Android debug APK
+        working-directory: android
+        run: gradle assembleDebug --stacktrace
+
+      - name: Upload APK & VPS Server Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: rustveil-vpn-artifacts
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            target/release/rustveil-server
+            deploy/install-server.sh
+            config/server.example.json

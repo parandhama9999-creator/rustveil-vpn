@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">RustVeil VPN</string>
+    <string name="notif_channel_name">RustVeil VPN Status</string>
+</resources>
