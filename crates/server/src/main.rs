@@ -195,11 +195,13 @@ where
             relay_bidirectional(reader, writer, remote, state).await
         }
         FrameType::OpenUdp => {
-            let udp = UdpSocket::bind("0.0.0.0:0")
+            let udp_v4 = UdpSocket::bind("0.0.0.0:0")
                 .await
-                .context("failed to bind outbound UDP relay socket")?;
+                .context("failed to bind outbound IPv4 UDP relay socket")?;
+            // Optional IPv6 UDP relay socket (works cleanly on dual-stack VPS without failing on IPv4-only hosts).
+            let udp_v6 = UdpSocket::bind("[::]:0").await.ok();
             writer.write_frame(FrameType::OpenAck, &[]).await?;
-            relay_udp_bidirectional(reader, writer, udp, state).await
+            relay_udp_bidirectional(reader, writer, udp_v4, udp_v6, state).await
         }
         other => bail!("unexpected initial frame: {other:?}"),
     }
@@ -303,17 +305,29 @@ where
     Ok(())
 }
 
+async fn recv_udp_opt(
+    sock: Option<&UdpSocket>,
+    buf: &mut [u8],
+) -> std::io::Result<(usize, SocketAddr)> {
+    match sock {
+        Some(s) => s.recv_from(buf).await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn relay_udp_bidirectional<R, W>(
     reader: &mut ObfsReader<R>,
     writer: &mut ObfsWriter<W>,
-    udp: UdpSocket,
+    udp_v4: UdpSocket,
+    udp_v6: Option<UdpSocket>,
     state: &Arc<ServerState>,
 ) -> Result<()>
 where
     R: tokio::io::AsyncRead + Unpin,
     W: tokio::io::AsyncWrite + Unpin,
 {
-    let mut recv_buf = vec![0u8; MAX_PAYLOAD_LEN];
+    let mut recv_buf_v4 = vec![0u8; MAX_PAYLOAD_LEN];
+    let mut recv_buf_v6 = vec![0u8; MAX_PAYLOAD_LEN];
 
     loop {
         tokio::select! {
@@ -340,7 +354,16 @@ where
                             }
                             if let Ok(dst) = resolve_and_check_target(&target, state.config.allow_private_targets).await {
                                 state.stats.add_rx(data.len() as u64);
-                                let _ = udp.send_to(data, dst).await;
+                                match dst {
+                                    SocketAddr::V4(_) => {
+                                        let _ = udp_v4.send_to(data, dst).await;
+                                    }
+                                    SocketAddr::V6(_) => {
+                                        if let Some(ref s6) = udp_v6 {
+                                            let _ = s6.send_to(data, dst).await;
+                                        }
+                                    }
+                                }
                             }
                         }
                         FrameType::Ping => {
@@ -353,14 +376,32 @@ where
                     Ok(Err(e)) => return Err(e),
                 }
             }
-            u_res = tokio::time::timeout(STREAM_IDLE_TIMEOUT, udp.recv_from(&mut recv_buf)) => {
-                match u_res {
+            u4 = tokio::time::timeout(STREAM_IDLE_TIMEOUT, udp_v4.recv_from(&mut recv_buf_v4)) => {
+                match u4 {
                     Ok(Ok((n, src))) => {
                         let target = match src {
                             SocketAddr::V4(v4) => TargetAddr::Ipv4(*v4.ip(), v4.port()),
                             SocketAddr::V6(v6) => TargetAddr::Ipv6(*v6.ip(), v6.port()),
                         };
-                        if let Ok(enc) = encode_tunnel_udp(&target, &recv_buf[..n]) {
+                        if let Ok(enc) = encode_tunnel_udp(&target, &recv_buf_v4[..n]) {
+                            if enc.len() <= MAX_PAYLOAD_LEN {
+                                state.stats.add_tx(n as u64);
+                                writer.write_frame(FrameType::UdpPacket, &enc).await?;
+                            }
+                        }
+                    }
+                    Ok(Err(e)) => return Err(e.into()),
+                    Err(_) => break,
+                }
+            }
+            u6 = tokio::time::timeout(STREAM_IDLE_TIMEOUT, recv_udp_opt(udp_v6.as_ref(), &mut recv_buf_v6)) => {
+                match u6 {
+                    Ok(Ok((n, src))) => {
+                        let target = match src {
+                            SocketAddr::V4(v4) => TargetAddr::Ipv4(*v4.ip(), v4.port()),
+                            SocketAddr::V6(v6) => TargetAddr::Ipv6(*v6.ip(), v6.port()),
+                        };
+                        if let Ok(enc) = encode_tunnel_udp(&target, &recv_buf_v6[..n]) {
                             if enc.len() <= MAX_PAYLOAD_LEN {
                                 state.stats.add_tx(n as u64);
                                 writer.write_frame(FrameType::UdpPacket, &enc).await?;
@@ -383,7 +424,12 @@ async fn resolve_doh_with_fallback(state: &ServerState, query: &[u8]) -> Result<
             if state.config.fallback_dns.trim().is_empty() {
                 return Err(doh_err);
             }
-            let sock = UdpSocket::bind("0.0.0.0:0").await?;
+            let bind_addr = if state.config.fallback_dns.starts_with('[') {
+                "[::]:0"
+            } else {
+                "0.0.0.0:0"
+            };
+            let sock = UdpSocket::bind(bind_addr).await?;
             sock.send_to(query, &state.config.fallback_dns).await?;
             let mut buf = [0u8; 4096];
             let (n, _) = tokio::time::timeout(Duration::from_secs(4), sock.recv_from(&mut buf))

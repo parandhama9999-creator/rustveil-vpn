@@ -70,6 +70,10 @@ class RustVeilVpnService : VpnService() {
             .addDnsServer("1.0.0.1")
             .setBlocking(false)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            builder.setMetered(false)
+        }
+
         // Exclude our own app as secondary loop protection alongside JNI protect(fd).
         runCatching { builder.addDisallowedApplication(packageName) }
 

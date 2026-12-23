@@ -5,7 +5,6 @@ pub mod web_ui;
 use anyhow::{bail, Context, Result};
 use rustveil_protocol::config::{ClientConfig, ServerProfile};
 use rustveil_protocol::crypto::{handshake_client, Psk};
-use rustveil_protocol::doh::DohResolver;
 use rustveil_protocol::obfs::{FrameType, ObfsReader, ObfsWriter, MAX_PAYLOAD_LEN};
 use rustveil_protocol::socks5::{
     accept_socks5_request, decode_tunnel_udp, decode_udp_datagram, encode_tunnel_udp,
@@ -40,7 +39,6 @@ pub struct PublicProfile {
 pub struct TunnelEngine {
     config: RwLock<ClientConfig>,
     pub stats: Arc<TrafficStats>,
-    doh: DohResolver,
     protect_cb: RwLock<Option<ProtectSocketFn>>,
     epoch_tx: watch::Sender<u64>,
     epoch_rx: watch::Receiver<u64>,
@@ -60,7 +58,6 @@ impl TunnelEngine {
         Ok(Arc::new(Self {
             config: RwLock::new(config),
             stats,
-            doh: DohResolver::new()?,
             protect_cb: RwLock::new(None),
             epoch_tx,
             epoch_rx,
@@ -656,12 +653,7 @@ impl TunnelEngine {
         match res {
             Ok(ans) => Ok(ans),
             Err(e) => {
-                // Only fall back to direct DoH if kill switch is explicitly OFF.
-                if !self.stats.kill_switch_enabled() && self.stats.doh_enabled() {
-                    if let Ok(ans) = self.doh.resolve_wire(&profile.doh_url, dns_query).await {
-                        return Ok(ans);
-                    }
-                }
+                // Never fall back to direct DNS/DoH from the client IP (strict zero-leak policy).
                 self.stats.inc_doh_failure();
                 Err(e)
             }

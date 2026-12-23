@@ -1,4 +1,5 @@
 /target/
+/dist/
 **/target/
 android/.gradle/
 android/app/build/

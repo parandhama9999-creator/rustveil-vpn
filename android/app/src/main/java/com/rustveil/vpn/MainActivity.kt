@@ -259,6 +259,7 @@ class MainActivity : AppCompatActivity() {
             appendLine("RTT: ${rtt} ms | Streams: $active / $total")
             appendLine("DoH Queries: $doh | KS Blocked: $ksBlocked")
             appendLine("Web UI: http://127.0.0.1:9090")
+            appendLine("Leak Lock: Settings > VPN > Always-on + Block without VPN")
             if (err.isNotEmpty()) append("Last Error: $err")
         }
     }
